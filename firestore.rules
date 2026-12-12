@@ -1,0 +1,557 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Security Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'eburondeveloperph@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'membershipStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'membershipStatus',
+          'activeMt5AccountId', 'orderAmountUsd', 'pendingOrderAmountUsd',
+          'copyTradingActive', 'copyTradingState', 'dailyLossLimitPct',
+          'monthlyLossLimitPct', 'profitProtectionPct', 'dailyProfitTargetUsd',
+          'soundEnabled', 'soundVolume', 'pushEnabled', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && data.role in ['member', 'admin']
+        && data.membershipStatus in ['demo_free', 'pending_payment', 'active_live', 'suspended']
+        && (!('activeMt5AccountId' in data) || (data.activeMt5AccountId is string && data.activeMt5AccountId.size() <= 128))
+        && (!('orderAmountUsd' in data) || (data.orderAmountUsd is number && data.orderAmountUsd >= 10 && data.orderAmountUsd <= 1000000))
+        && (!('pendingOrderAmountUsd' in data) || (data.pendingOrderAmountUsd is number && data.pendingOrderAmountUsd >= 10 && data.pendingOrderAmountUsd <= 1000000))
+        && (!('copyTradingActive' in data) || data.copyTradingActive is bool)
+        && (!('copyTradingState' in data) || data.copyTradingState in ['idle', 'waiting_next_signal', 'active_position', 'paused'])
+        && (!('dailyLossLimitPct' in data) || (data.dailyLossLimitPct is number && data.dailyLossLimitPct >= 0.5 && data.dailyLossLimitPct <= 25))
+        && (!('monthlyLossLimitPct' in data) || (data.monthlyLossLimitPct is number && data.monthlyLossLimitPct >= 1 && data.monthlyLossLimitPct <= 50))
+        && (!('profitProtectionPct' in data) || (data.profitProtectionPct is number && data.profitProtectionPct >= 10 && data.profitProtectionPct <= 95))
+        && (!('dailyProfitTargetUsd' in data) || (data.dailyProfitTargetUsd is number && data.dailyProfitTargetUsd >= 10 && data.dailyProfitTargetUsd <= 1000000))
+        && (!('soundEnabled' in data) || data.soundEnabled is bool)
+        && (!('soundVolume' in data) || (data.soundVolume is number && data.soundVolume >= 0 && data.soundVolume <= 1))
+        && (!('pushEnabled' in data) || data.pushEnabled is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMt5Account(data) {
+      return data.keys().hasAll([
+          'ownerId', 'accountNumber', 'brokerServer', 'accountType',
+          'encryptedPasswordRef', 'sessionToken', 'connectionStatus',
+          'balance', 'equity', 'orderAmountUsd', 'copyTradingEnabled',
+          'copyStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'accountNumber', 'brokerServer', 'accountType',
+          'encryptedPasswordRef', 'sessionToken', 'connectionStatus',
+          'balance', 'equity', 'freeMargin', 'marginLevel', 'leverage',
+          'orderAmountUsd', 'pendingOrderAmountUsd', 'copyTradingEnabled',
+          'copyStatus', 'lastHeartbeatAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.accountNumber is string && data.accountNumber.size() >= 4 && data.accountNumber.size() <= 32 && data.accountNumber.matches('^[0-9]+$')
+        && data.brokerServer is string && data.brokerServer.size() >= 2 && data.brokerServer.size() <= 120
+        && data.accountType in ['demo', 'live']
+        && data.encryptedPasswordRef is string && data.encryptedPasswordRef.size() >= 8 && data.encryptedPasswordRef.size() <= 512
+        && data.sessionToken is string && data.sessionToken.size() >= 8 && data.sessionToken.size() <= 128
+        && data.connectionStatus in ['connected', 'reconnecting', 'disconnected']
+        && data.balance is number && data.balance >= 0
+        && data.equity is number && data.equity >= 0
+        && (!('freeMargin' in data) || (data.freeMargin is number && data.freeMargin >= 0))
+        && (!('marginLevel' in data) || (data.marginLevel is number && data.marginLevel >= 0))
+        && (!('leverage' in data) || (data.leverage is number && data.leverage >= 1 && data.leverage <= 2000))
+        && data.orderAmountUsd is number && data.orderAmountUsd >= 10 && data.orderAmountUsd <= 1000000
+        && (!('pendingOrderAmountUsd' in data) || (data.pendingOrderAmountUsd is number && data.pendingOrderAmountUsd >= 10 && data.pendingOrderAmountUsd <= 1000000))
+        && data.copyTradingEnabled is bool
+        && data.copyStatus in ['idle', 'waiting_next_signal', 'active', 'paused']
+        && (!('lastHeartbeatAt' in data) || (data.lastHeartbeatAt is string && data.lastHeartbeatAt.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiAgentConfig(data) {
+      return data.keys().hasAll([
+          'agentId', 'name', 'roleTitle', 'provider', 'model',
+          'systemPrompt', 'temperature', 'maxTokens', 'executionFrequencySec',
+          'enabled', 'configVersion', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'agentId', 'name', 'roleTitle', 'provider', 'model', 'fallbackModel',
+          'systemPrompt', 'temperature', 'maxTokens', 'executionFrequencySec',
+          'enabled', 'configVersion', 'totalCalls', 'avgLatencyMs',
+          'estimatedCostUsd', 'lastOutputSummary', 'updatedAt', 'updatedBy'
+        ])
+        && isValidId(data.agentId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 100
+        && data.provider in ['Gemini', 'OpenRouter', 'OpenAI', 'Grok']
+        && data.model is string && data.model.size() >= 2 && data.model.size() <= 120
+        && (!('fallbackModel' in data) || (data.fallbackModel is string && data.fallbackModel.size() <= 120))
+        && data.systemPrompt is string && data.systemPrompt.size() >= 10 && data.systemPrompt.size() <= 4000
+        && data.temperature is number && data.temperature >= 0 && data.temperature <= 2
+        && data.maxTokens is number && data.maxTokens >= 64 && data.maxTokens <= 16384
+        && data.executionFrequencySec is number && data.executionFrequencySec >= 5 && data.executionFrequencySec <= 86400
+        && data.enabled is bool
+        && data.configVersion is number && data.configVersion >= 1
+        && (!('totalCalls' in data) || (data.totalCalls is number && data.totalCalls >= 0))
+        && (!('avgLatencyMs' in data) || (data.avgLatencyMs is number && data.avgLatencyMs >= 0))
+        && (!('estimatedCostUsd' in data) || (data.estimatedCostUsd is number && data.estimatedCostUsd >= 0))
+        && (!('lastOutputSummary' in data) || (data.lastOutputSummary is string && data.lastOutputSummary.size() <= 1000))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBotSignal(data) {
+      return data.keys().hasAll([
+          'pair', 'direction', 'strategy', 'status', 'entryPrice',
+          'stopLoss', 'trailingStop', 'aiConfidence', 'decisionSummary',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'pair', 'direction', 'strategy', 'status', 'entryPrice', 'exitPrice',
+          'stopLoss', 'trailingStop', 'profitProtectionPct', 'grossPnlPips',
+          'spreadCostUsd', 'commissionUsd', 'swapUsd', 'slippageUsd', 'netPnlUsd',
+          'durationSec', 'aiConfidence', 'decisionSummary', 'openedAt', 'closedAt',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.pair == 'EUR/USD'
+        && data.direction in ['BUY', 'SELL']
+        && data.strategy in ['scalping', 'intraday']
+        && data.status in ['open', 'closed', 'rejected_stale']
+        && data.entryPrice is number && data.entryPrice > 0.5 && data.entryPrice < 2.5
+        && (!('exitPrice' in data) || (data.exitPrice is number && data.exitPrice > 0.5 && data.exitPrice < 2.5))
+        && data.stopLoss is number && data.stopLoss > 0.5 && data.stopLoss < 2.5
+        && data.trailingStop is number && data.trailingStop > 0.5 && data.trailingStop < 2.5
+        && (!('profitProtectionPct' in data) || (data.profitProtectionPct is number && data.profitProtectionPct >= 0 && data.profitProtectionPct <= 100))
+        && (!('grossPnlPips' in data) || data.grossPnlPips is number)
+        && (!('spreadCostUsd' in data) || data.spreadCostUsd is number)
+        && (!('commissionUsd' in data) || data.commissionUsd is number)
+        && (!('swapUsd' in data) || data.swapUsd is number)
+        && (!('slippageUsd' in data) || data.slippageUsd is number)
+        && (!('netPnlUsd' in data) || data.netPnlUsd is number)
+        && (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0))
+        && data.aiConfidence is number && data.aiConfidence >= 0 && data.aiConfidence <= 100
+        && data.decisionSummary is string && data.decisionSummary.size() >= 1 && data.decisionSummary.size() <= 1000
+        && (!('openedAt' in data) || (data.openedAt is string && data.openedAt.size() <= 64))
+        && (!('closedAt' in data) || (data.closedAt is string && data.closedAt.size() <= 64))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalTrade(data) {
+      return data.keys().hasAll([
+          'ownerId', 'mt5AccountId', 'mt5AccountNumber', 'accountType',
+          'pair', 'direction', 'strategy', 'orderAmountUsd', 'lotSize',
+          'entryPrice', 'stopLoss', 'trailingStop', 'status', 'openedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'mt5AccountId', 'mt5AccountNumber', 'accountType',
+          'botSignalId', 'pair', 'direction', 'strategy', 'orderAmountUsd',
+          'lotSize', 'entryPrice', 'exitPrice', 'stopLoss', 'trailingStop',
+          'grossProfitUsd', 'commissionUsd', 'spreadUsd', 'swapUsd',
+          'slippageUsd', 'netProfitUsd', 'durationSec', 'status', 'openedAt',
+          'closedAt', 'aiDecisionSummary', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidId(data.mt5AccountId)
+        && data.mt5AccountNumber is string && data.mt5AccountNumber.size() >= 4 && data.mt5AccountNumber.size() <= 32
+        && data.accountType in ['demo', 'live']
+        && (!('botSignalId' in data) || (data.botSignalId is string && data.botSignalId.size() <= 128))
+        && data.pair == 'EUR/USD'
+        && data.direction in ['BUY', 'SELL']
+        && data.strategy in ['scalping', 'intraday']
+        && data.orderAmountUsd is number && data.orderAmountUsd >= 10 && data.orderAmountUsd <= 1000000
+        && data.lotSize is number && data.lotSize > 0 && data.lotSize <= 500
+        && data.entryPrice is number && data.entryPrice > 0.5 && data.entryPrice < 2.5
+        && (!('exitPrice' in data) || (data.exitPrice is number && data.exitPrice > 0.5 && data.exitPrice < 2.5))
+        && data.stopLoss is number && data.stopLoss > 0.5 && data.stopLoss < 2.5
+        && data.trailingStop is number && data.trailingStop > 0.5 && data.trailingStop < 2.5
+        && (!('grossProfitUsd' in data) || data.grossProfitUsd is number)
+        && (!('commissionUsd' in data) || data.commissionUsd is number)
+        && (!('spreadUsd' in data) || data.spreadUsd is number)
+        && (!('swapUsd' in data) || data.swapUsd is number)
+        && (!('slippageUsd' in data) || data.slippageUsd is number)
+        && (!('netProfitUsd' in data) || data.netProfitUsd is number)
+        && (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0))
+        && data.status in ['open', 'closed']
+        && data.openedAt is string && data.openedAt.size() <= 64
+        && (!('closedAt' in data) || (data.closedAt is string && data.closedAt.size() <= 64))
+        && (!('aiDecisionSummary' in data) || (data.aiDecisionSummary is string && data.aiDecisionSummary.size() <= 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentAuditLog(data) {
+      return data.keys().hasAll(['category', 'summary', 'actorId', 'createdAt'])
+        && data.keys().hasOnly([
+          'category', 'agentId', 'agentName', 'provider', 'model',
+          'signalDirection', 'strategyMode', 'confidence', 'latencyMs',
+          'costUsd', 'summary', 'pair', 'configVersion', 'actorId', 'createdAt'
+        ])
+        && data.category in ['ai_decision', 'config_version', 'risk_event', 'admin_action']
+        && (!('agentId' in data) || (data.agentId is string && data.agentId.size() <= 64))
+        && (!('agentName' in data) || (data.agentName is string && data.agentName.size() <= 80))
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 40))
+        && (!('model' in data) || (data.model is string && data.model.size() <= 120))
+        && (!('signalDirection' in data) || data.signalDirection in ['BUY', 'SELL', 'HOLD', 'REJECTED'])
+        && (!('strategyMode' in data) || data.strategyMode in ['scalping', 'intraday'])
+        && (!('confidence' in data) || (data.confidence is number && data.confidence >= 0 && data.confidence <= 100))
+        && (!('latencyMs' in data) || (data.latencyMs is number && data.latencyMs >= 0))
+        && (!('costUsd' in data) || (data.costUsd is number && data.costUsd >= 0))
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1000
+        && (!('pair' in data) || (data.pair is string && data.pair.size() <= 16))
+        && (!('configVersion' in data) || (data.configVersion is number && data.configVersion >= 1))
+        && isValidId(data.actorId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUsdtPayment(data) {
+      return data.keys().hasAll([
+          'ownerId', 'network', 'walletAddress', 'txHash',
+          'registrationFeeUsd', 'platformFeeUsd', 'totalAmountUsd',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerEmail', 'mt5AccountId', 'network', 'walletAddress',
+          'txHash', 'registrationFeeUsd', 'platformFeeUsd', 'totalAmountUsd',
+          'status', 'verifiedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 254))
+        && (!('mt5AccountId' in data) || (data.mt5AccountId is string && data.mt5AccountId.size() <= 128))
+        && data.network in ['TRC20', 'ERC20', 'BEP20', 'SOL']
+        && data.walletAddress is string && data.walletAddress.size() >= 12 && data.walletAddress.size() <= 128
+        && data.txHash is string && data.txHash.size() >= 16 && data.txHash.size() <= 128 && data.txHash.matches('^[a-zA-Z0-9]+$')
+        && data.registrationFeeUsd is number && data.registrationFeeUsd >= 0
+        && data.platformFeeUsd is number && data.platformFeeUsd >= 0
+        && data.totalAmountUsd is number && data.totalAmountUsd >= 0
+        && data.status in ['pending', 'verified', 'rejected']
+        && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTxClaim(data) {
+      return data.keys().hasAll(['ownerId', 'paymentId', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'paymentId', 'createdAt'])
+        && isValidId(data.ownerId)
+        && isValidId(data.paymentId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEngineSettings(data) {
+      return data.keys().hasAll([
+          'eurUsdOnly', 'tradingEnabled', 'emergencyKillSwitch',
+          'activeStrategy', 'mandatoryStopLossPips', 'defaultProfitProtectionPct',
+          'liveRegistrationFeeUsd', 'platformFeeUsd', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'eurUsdOnly', 'tradingEnabled', 'emergencyKillSwitch',
+          'activeStrategy', 'mandatoryStopLossPips', 'trailingStopActivationPips',
+          'trailingStopDistancePips', 'defaultProfitProtectionPct',
+          'maxSpreadPips', 'maxSlippagePips', 'newsFilterEnabled',
+          'staleSignalMaxAgeSec', 'demoMembershipFree', 'liveRegistrationFeeUsd',
+          'platformFeeUsd', 'supportedNetworks', 'updatedAt', 'updatedBy'
+        ])
+        && data.eurUsdOnly == true
+        && data.tradingEnabled is bool
+        && data.emergencyKillSwitch is bool
+        && data.activeStrategy in ['adaptive', 'scalping', 'intraday']
+        && data.mandatoryStopLossPips is number && data.mandatoryStopLossPips >= 2 && data.mandatoryStopLossPips <= 100
+        && (!('trailingStopActivationPips' in data) || (data.trailingStopActivationPips is number && data.trailingStopActivationPips >= 1))
+        && (!('trailingStopDistancePips' in data) || (data.trailingStopDistancePips is number && data.trailingStopDistancePips >= 1))
+        && data.defaultProfitProtectionPct is number && data.defaultProfitProtectionPct >= 10 && data.defaultProfitProtectionPct <= 95
+        && (!('maxSpreadPips' in data) || (data.maxSpreadPips is number && data.maxSpreadPips >= 0.2))
+        && (!('maxSlippagePips' in data) || (data.maxSlippagePips is number && data.maxSlippagePips >= 0.1))
+        && (!('newsFilterEnabled' in data) || data.newsFilterEnabled is bool)
+        && (!('staleSignalMaxAgeSec' in data) || (data.staleSignalMaxAgeSec is number && data.staleSignalMaxAgeSec >= 5))
+        && (!('demoMembershipFree' in data) || data.demoMembershipFree is bool)
+        && data.liveRegistrationFeeUsd is number && data.liveRegistrationFeeUsd >= 0
+        && data.platformFeeUsd is number && data.platformFeeUsd >= 0
+        && (!('supportedNetworks' in data) || (data.supportedNetworks is list && data.supportedNetworks.size() >= 1 && data.supportedNetworks.size() <= 6 && data.supportedNetworks[0] is string))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection Probe Doc
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Users Collection (Strict PII Isolation & Anti-Self-Privilege Escalation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isSignedIn() && isVerified() && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().role == 'member' && incoming().membershipStatus == 'demo_free')
+        );
+
+      allow update: if isSignedIn() && isVerified() && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().membershipStatus == existing().membershipStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'activeMt5AccountId', 'orderAmountUsd',
+              'pendingOrderAmountUsd', 'copyTradingActive', 'copyTradingState',
+              'dailyLossLimitPct', 'monthlyLossLimitPct', 'profitProtectionPct',
+              'dailyProfitTargetUsd', 'soundEnabled', 'soundVolume',
+              'pushEnabled', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Admins Registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminId) && isValidAdminRecord(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // MT5 Accounts Collection (Encrypted Credentials, Strict Tenant Isolation)
+    match /mt5Accounts/{accountId} {
+      allow get: if isValidId(accountId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isVerified() && isValidId(accountId)
+        && isValidMt5Account(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() && isVerified() && isValidId(accountId)
+        && isValidMt5Account(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'connectionStatus', 'sessionToken', 'balance', 'equity',
+              'freeMargin', 'marginLevel', 'orderAmountUsd', 'pendingOrderAmountUsd',
+              'copyTradingEnabled', 'copyStatus', 'lastHeartbeatAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isVerified() && isValidId(accountId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Seven AI Agents Collection
+    match /aiAgents/{agentId} {
+      allow get: if isValidId(agentId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isAdmin() && isValidId(agentId)
+        && isValidAiAgentConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() && isValidId(agentId)
+        && isValidAiAgentConfig(incoming())
+        && incoming().agentId == existing().agentId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(agentId);
+    }
+
+    // Central Shared Bot Signals
+    match /botSignals/{signalId} {
+      allow get: if isValidId(signalId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isAdmin() && isValidId(signalId)
+        && isValidBotSignal(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() && isValidId(signalId)
+        && isValidBotSignal(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(signalId);
+    }
+
+    // Isolated Member Personal Trades
+    match /personalTrades/{tradeId} {
+      allow get: if isValidId(tradeId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isVerified() && isValidId(tradeId)
+        && isValidPersonalTrade(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/mt5Accounts/$(incoming().mt5AccountId))
+        && get(/databases/$(database)/documents/mt5Accounts/$(incoming().mt5AccountId)).data.ownerId == request.auth.uid;
+
+      allow update: if isSignedIn() && isVerified() && isValidId(tradeId)
+        && isValidPersonalTrade(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().mt5AccountId == existing().mt5AccountId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'exitPrice', 'trailingStop', 'grossProfitUsd', 'commissionUsd',
+              'spreadUsd', 'swapUsd', 'slippageUsd', 'netProfitUsd',
+              'durationSec', 'status', 'closedAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(tradeId);
+    }
+
+    // AI Decision Audit Trail & Admin Audit Logs
+    match /agentAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (
+        existing().actorId == request.auth.uid ||
+        existing().category in ['ai_decision', 'risk_event'] ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.actorId == request.auth.uid ||
+        resource.data.category in ['ai_decision', 'risk_event'] ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() && isVerified() && isValidId(logId)
+        && isValidAgentAuditLog(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // USDT Membership Payments (Atomic Duplicate Claim Guard)
+    match /usdtPayments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isVerified() && isValidId(paymentId)
+        && isValidUsdtPayment(incoming())
+        && incoming().ownerId == request.auth.uid
+        && (isAdmin() || incoming().status == 'pending')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/txClaims/$(incoming().txHash));
+
+      allow update: if isAdmin() && isValidId(paymentId)
+        && isValidUsdtPayment(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().txHash == existing().txHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    // Unique TX Hash Claim Registry
+    match /txClaims/{txHash} {
+      allow get: if isValidId(txHash) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isVerified() && isValidId(txHash)
+        && isValidTxClaim(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/txClaims/$(txHash));
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(txHash);
+    }
+
+    // Global Engine & Policy Settings
+    match /engineSettings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isAdmin() && isValidId(settingId)
+        && isValidEngineSettings(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() && isValidId(settingId)
+        && isValidEngineSettings(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+  }
+}

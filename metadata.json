@@ -1,0 +1,6 @@
+{
+  "name": "TradeMaster AI",
+  "description": "Autonomous EUR/USD multi-agent copy-trading terminal with MetaTrader 5 integration, real-time risk protection, and institutional analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

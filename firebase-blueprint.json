@@ -1,0 +1,284 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated member or admin profile with copy-trading preferences and risk settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["member", "admin"] },
+        "membershipStatus": { "type": "string", "enum": ["demo_free", "pending_payment", "active_live", "suspended"] },
+        "activeMt5AccountId": { "type": "string", "maxLength": 128 },
+        "orderAmountUsd": { "type": "number" },
+        "pendingOrderAmountUsd": { "type": "number" },
+        "copyTradingActive": { "type": "boolean" },
+        "copyTradingState": { "type": "string", "enum": ["idle", "waiting_next_signal", "active_position", "paused"] },
+        "dailyLossLimitPct": { "type": "number" },
+        "monthlyLossLimitPct": { "type": "number" },
+        "profitProtectionPct": { "type": "number" },
+        "dailyProfitTargetUsd": { "type": "number" },
+        "soundEnabled": { "type": "boolean" },
+        "soundVolume": { "type": "number" },
+        "pushEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "membershipStatus", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator lookup document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "Mt5Account": {
+      "title": "Mt5Account",
+      "description": "Connected MetaTrader 5 account with encrypted server-side credential reference and isolated session state.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountNumber": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[0-9]+$" },
+        "brokerServer": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "accountType": { "type": "string", "enum": ["demo", "live"] },
+        "encryptedPasswordRef": { "type": "string", "minLength": 8, "maxLength": 512 },
+        "sessionToken": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "connectionStatus": { "type": "string", "enum": ["connected", "reconnecting", "disconnected"] },
+        "balance": { "type": "number" },
+        "equity": { "type": "number" },
+        "freeMargin": { "type": "number" },
+        "marginLevel": { "type": "number" },
+        "leverage": { "type": "number" },
+        "orderAmountUsd": { "type": "number" },
+        "pendingOrderAmountUsd": { "type": "number" },
+        "copyTradingEnabled": { "type": "boolean" },
+        "copyStatus": { "type": "string", "enum": ["idle", "waiting_next_signal", "active", "paused"] },
+        "lastHeartbeatAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "accountNumber", "brokerServer", "accountType", "encryptedPasswordRef", "sessionToken", "connectionStatus", "balance", "equity", "orderAmountUsd", "copyTradingEnabled", "copyStatus", "createdAt", "updatedAt"]
+    },
+    "AiAgentConfig": {
+      "title": "AiAgentConfig",
+      "description": "Configuration and telemetry for each of the seven autonomous trading AI agents.",
+      "type": "object",
+      "properties": {
+        "agentId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "roleTitle": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "provider": { "type": "string", "enum": ["Gemini", "OpenRouter", "OpenAI", "Grok"] },
+        "model": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "fallbackModel": { "type": "string", "maxLength": 120 },
+        "systemPrompt": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "temperature": { "type": "number" },
+        "maxTokens": { "type": "number" },
+        "executionFrequencySec": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "configVersion": { "type": "number" },
+        "totalCalls": { "type": "number" },
+        "avgLatencyMs": { "type": "number" },
+        "estimatedCostUsd": { "type": "number" },
+        "lastOutputSummary": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["agentId", "name", "roleTitle", "provider", "model", "systemPrompt", "temperature", "maxTokens", "executionFrequencySec", "enabled", "configVersion", "updatedAt"]
+    },
+    "BotSignal": {
+      "title": "BotSignal",
+      "description": "Central EUR/USD AI trading signal and shared master bot trade record.",
+      "type": "object",
+      "properties": {
+        "pair": { "type": "string", "enum": ["EUR/USD"] },
+        "direction": { "type": "string", "enum": ["BUY", "SELL"] },
+        "strategy": { "type": "string", "enum": ["scalping", "intraday"] },
+        "status": { "type": "string", "enum": ["open", "closed", "rejected_stale"] },
+        "entryPrice": { "type": "number" },
+        "exitPrice": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "trailingStop": { "type": "number" },
+        "profitProtectionPct": { "type": "number" },
+        "grossPnlPips": { "type": "number" },
+        "spreadCostUsd": { "type": "number" },
+        "commissionUsd": { "type": "number" },
+        "swapUsd": { "type": "number" },
+        "slippageUsd": { "type": "number" },
+        "netPnlUsd": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "aiConfidence": { "type": "number" },
+        "decisionSummary": { "type": "string", "maxLength": 1000 },
+        "openedAt": { "type": "string", "maxLength": 64 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pair", "direction", "strategy", "status", "entryPrice", "stopLoss", "trailingStop", "aiConfidence", "decisionSummary", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PersonalTrade": {
+      "title": "PersonalTrade",
+      "description": "Isolated member copy-trade execution tied to a specific MT5 account.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mt5AccountId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mt5AccountNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "accountType": { "type": "string", "enum": ["demo", "live"] },
+        "botSignalId": { "type": "string", "maxLength": 128 },
+        "pair": { "type": "string", "enum": ["EUR/USD"] },
+        "direction": { "type": "string", "enum": ["BUY", "SELL"] },
+        "strategy": { "type": "string", "enum": ["scalping", "intraday"] },
+        "orderAmountUsd": { "type": "number" },
+        "lotSize": { "type": "number" },
+        "entryPrice": { "type": "number" },
+        "exitPrice": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "trailingStop": { "type": "number" },
+        "grossProfitUsd": { "type": "number" },
+        "commissionUsd": { "type": "number" },
+        "spreadUsd": { "type": "number" },
+        "swapUsd": { "type": "number" },
+        "slippageUsd": { "type": "number" },
+        "netProfitUsd": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "openedAt": { "type": "string", "maxLength": 64 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "aiDecisionSummary": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "mt5AccountId", "mt5AccountNumber", "accountType", "pair", "direction", "strategy", "orderAmountUsd", "lotSize", "entryPrice", "stopLoss", "trailingStop", "status", "openedAt", "createdAt", "updatedAt"]
+    },
+    "AgentAuditLog": {
+      "title": "AgentAuditLog",
+      "description": "Immutable AI decision trail, agent config versioning, risk alerts, and admin audit events.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["ai_decision", "config_version", "risk_event", "admin_action"] },
+        "agentId": { "type": "string", "maxLength": 64 },
+        "agentName": { "type": "string", "maxLength": 80 },
+        "provider": { "type": "string", "maxLength": 40 },
+        "model": { "type": "string", "maxLength": 120 },
+        "signalDirection": { "type": "string", "enum": ["BUY", "SELL", "HOLD", "REJECTED"] },
+        "strategyMode": { "type": "string", "enum": ["scalping", "intraday"] },
+        "confidence": { "type": "number" },
+        "latencyMs": { "type": "number" },
+        "costUsd": { "type": "number" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "pair": { "type": "string", "maxLength": 16 },
+        "configVersion": { "type": "number" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "summary", "actorId", "createdAt"]
+    },
+    "UsdtPayment": {
+      "title": "UsdtPayment",
+      "description": "USDT membership payment submission separated from trading capital.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "maxLength": 254 },
+        "mt5AccountId": { "type": "string", "maxLength": 128 },
+        "network": { "type": "string", "enum": ["TRC20", "ERC20", "BEP20", "SOL"] },
+        "walletAddress": { "type": "string", "minLength": 12, "maxLength": 128 },
+        "txHash": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9]+$" },
+        "registrationFeeUsd": { "type": "number" },
+        "platformFeeUsd": { "type": "number" },
+        "totalAmountUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "network", "walletAddress", "txHash", "registrationFeeUsd", "platformFeeUsd", "totalAmountUsd", "status", "createdAt", "updatedAt"]
+    },
+    "TxClaim": {
+      "title": "TxClaim",
+      "description": "Uniqueness lock document keyed by normalized txHash to prevent duplicate USDT payment claims.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "paymentId", "createdAt"]
+    },
+    "EngineSettings": {
+      "title": "EngineSettings",
+      "description": "Global centralized trading engine, risk policy, and membership fee configuration.",
+      "type": "object",
+      "properties": {
+        "eurUsdOnly": { "type": "boolean" },
+        "tradingEnabled": { "type": "boolean" },
+        "emergencyKillSwitch": { "type": "boolean" },
+        "activeStrategy": { "type": "string", "enum": ["adaptive", "scalping", "intraday"] },
+        "mandatoryStopLossPips": { "type": "number" },
+        "trailingStopActivationPips": { "type": "number" },
+        "trailingStopDistancePips": { "type": "number" },
+        "defaultProfitProtectionPct": { "type": "number" },
+        "maxSpreadPips": { "type": "number" },
+        "maxSlippagePips": { "type": "number" },
+        "newsFilterEnabled": { "type": "boolean" },
+        "staleSignalMaxAgeSec": { "type": "number" },
+        "demoMembershipFree": { "type": "boolean" },
+        "liveRegistrationFeeUsd": { "type": "number" },
+        "platformFeeUsd": { "type": "number" },
+        "supportedNetworks": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["eurUsdOnly", "tradingEnabled", "emergencyKillSwitch", "activeStrategy", "mandatoryStopLossPips", "defaultProfitProtectionPct", "liveRegistrationFeeUsd", "platformFeeUsd", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Member and admin user profiles with copy-trading preferences."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authoritative admin UID registry."
+    },
+    "/mt5Accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/Mt5Account" },
+      "description": "Member MetaTrader 5 accounts with encrypted credentials."
+    },
+    "/aiAgents/{agentId}": {
+      "schema": { "$ref": "#/entities/AiAgentConfig" },
+      "description": "Seven AI trading agents configuration and telemetry."
+    },
+    "/botSignals/{signalId}": {
+      "schema": { "$ref": "#/entities/BotSignal" },
+      "description": "Shared central EUR/USD AI bot signal and trade ledger."
+    },
+    "/personalTrades/{tradeId}": {
+      "schema": { "$ref": "#/entities/PersonalTrade" },
+      "description": "Private member copy-trade execution history."
+    },
+    "/agentAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AgentAuditLog" },
+      "description": "AI decision audit trail, config versions, and admin audit logs."
+    },
+    "/usdtPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/UsdtPayment" },
+      "description": "USDT membership fee payment records."
+    },
+    "/txClaims/{txHash}": {
+      "schema": { "$ref": "#/entities/TxClaim" },
+      "description": "Unique transaction hash claim registry preventing duplicate payment claims."
+    },
+    "/engineSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/EngineSettings" },
+      "description": "Global centralized engine, risk policy, and fee settings."
+    }
+  }
+}
