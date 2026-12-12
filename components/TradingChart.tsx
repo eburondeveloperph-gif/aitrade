@@ -1,6 +1,13 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  MarketTimezone,
+  formatClockTime,
+  formatDateTimeInZone,
+  getCandleCountdown,
+  getTimezoneBadge,
+} from '@/lib/market-time';
 import { Candle, PersonalTrade } from '@/lib/types';
 
 interface TradingChartProps {
@@ -8,6 +15,9 @@ interface TradingChartProps {
   bid: number;
   ask: number;
   timeframe: string;
+  timeframeSec: number;
+  syncedNowMs: number;
+  marketTimezone: MarketTimezone;
   onTimeframeChange: (tf: string) => void;
   activeTrade: PersonalTrade | null;
 }
@@ -29,6 +39,9 @@ export function TradingChart({
   bid,
   ask,
   timeframe,
+  timeframeSec,
+  syncedNowMs,
+  marketTimezone,
   onTimeframeChange,
   activeTrade,
 }: TradingChartProps) {
@@ -134,7 +147,7 @@ export function TradingChart({
     const stepX = chartW / visibleCandles.length;
     const candleW = Math.max(3, Math.min(11, stepX * 0.65));
 
-    // Vertical time grid + labels
+    // Vertical time grid + global timezone labels
     const labelEvery = Math.max(6, Math.floor(visibleCandles.length / 6));
     visibleCandles.forEach((c, i) => {
       if (i % labelEvery === 0) {
@@ -145,8 +158,7 @@ export function TradingChart({
         ctx.lineTo(x, padTop + chartH);
         ctx.stroke();
 
-        const dt = new Date(c.time * 1000);
-        const label = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+        const label = formatClockTime(c.time * 1000, marketTimezone, false);
         ctx.fillStyle = '#64748B';
         ctx.textAlign = 'center';
         ctx.fillText(label, x, size.height - 12);
@@ -281,7 +293,7 @@ export function TradingChart({
       }
       ctx.restore();
     }
-  }, [visibleCandles, size, bid, ask, ema20, ema50, showEma, activeTrade, hoverIdx, crosshairY]);
+  }, [visibleCandles, size, bid, ask, ema20, ema50, showEma, activeTrade, hoverIdx, crosshairY, marketTimezone]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -304,6 +316,8 @@ export function TradingChart({
   };
 
   const isUp = hoveredCandle ? hoveredCandle.close >= hoveredCandle.open : true;
+  const countdown = getCandleCountdown(syncedNowMs, timeframeSec);
+  const tzBadge = getTimezoneBadge(marketTimezone);
 
   return (
     <div className="rounded-xl border border-[#1E222D] bg-[#131722] flex flex-col overflow-hidden">
@@ -339,10 +353,18 @@ export function TradingChart({
           >
             EMA 20/50
           </button>
+          <span className="text-[#64748B] hidden sm:inline" aria-hidden="true">·</span>
+          <span className="font-mono tabular-nums text-[#94A3B8] whitespace-nowrap">
+            Next bar <span className="text-white">{countdown.formatted}</span>{' '}
+            <span className="text-[#64748B]">({tzBadge})</span>
+          </span>
         </div>
 
         {hoveredCandle && (
           <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+            <span className="text-[#94A3B8]">
+              {formatDateTimeInZone(hoveredCandle.time * 1000, marketTimezone)}
+            </span>
             <span className="text-[#64748B]">
               O <span className="text-[#E6EAF2]">{hoveredCandle.open.toFixed(5)}</span>
             </span>

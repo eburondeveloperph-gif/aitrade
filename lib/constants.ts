@@ -230,34 +230,12 @@ export const DEFAULT_SEVEN_AGENTS: Omit<AiAgentConfig, 'id' | 'updatedAt'>[] = [
   },
 ];
 
-export function generateInitialEurUsdCandles(count = 120, timeframeSec = 300): Candle[] {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const alignedNow = nowSec - (nowSec % timeframeSec);
-  const candles: Candle[] = [];
-  let price = 1.0824;
+import { generateGlobalEurUsdCandles } from './market-time';
 
-  // Deterministic pseudo-random walk with realistic FX structure
-  let seed = 4219;
-  const nextRand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
-  for (let i = count - 1; i >= 0; i--) {
-    const time = alignedNow - i * timeframeSec;
-    const wave = Math.sin((count - i) * 0.14) * 0.00035;
-    const drift = (nextRand() - 0.485) * 0.00065 + wave * 0.12;
-    const open = price;
-    const close = Number((open + drift).toFixed(5));
-    const wickUp = nextRand() * 0.00038;
-    const wickDown = nextRand() * 0.00038;
-    const high = Number((Math.max(open, close) + wickUp).toFixed(5));
-    const low = Number((Math.min(open, close) - wickDown).toFixed(5));
-    const volume = Math.round(140 + nextRand() * 480);
-
-    candles.push({ time, open, high, low, close, volume });
-    price = close;
-  }
-
-  return candles;
+export function generateInitialEurUsdCandles(
+  count = 120,
+  timeframeSec = 300,
+  utcMs = Date.now()
+): Candle[] {
+  return generateGlobalEurUsdCandles(count, timeframeSec, utcMs);
 }

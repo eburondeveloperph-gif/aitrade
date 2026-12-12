@@ -8,6 +8,7 @@ import {
   BellOff,
   Bot,
   CandlestickChart,
+  Clock,
   CreditCard,
   History,
   LogOut,
@@ -33,8 +34,16 @@ import { db } from '@/lib/firebase';
 import {
   DEFAULT_ENGINE_SETTINGS,
   DEFAULT_SEVEN_AGENTS,
-  generateInitialEurUsdCandles,
 } from '@/lib/constants';
+import {
+  MARKET_TIMEZONES,
+  MarketTimezone,
+  formatClockTime,
+  generateGlobalEurUsdCandles,
+  getGlobalEurUsdTick,
+  getTimezoneBadge,
+} from '@/lib/market-time';
+import { useGlobalMarketTime } from '@/hooks/use-global-market-time';
 import { OperationType, handleFirestoreError } from '@/lib/firestore-errors';
 import {
   playKaChingSound,
@@ -84,10 +93,20 @@ export function TradeMasterApp() {
 
   const [section, setSection] = useState<AppSection>('terminal');
   const [timeframe, setTimeframe] = useState('M5');
-  const [candles, setCandles] = useState<Candle[]>(() => generateInitialEurUsdCandles(100, 300));
-  const [bid, setBid] = useState(() => candles[candles.length - 1]?.close ?? 1.0842);
-  const [spreadPips, setSpreadPips] = useState(0.4);
-  const ask = useMemo(() => Number((bid + spreadPips * 0.0001).toFixed(5)), [bid, spreadPips]);
+  const marketClock = useGlobalMarketTime();
+
+  const timeframeSec = TIMEFRAME_SECONDS[timeframe] ?? 300;
+  const epochSec = Math.floor(marketClock.nowMs / 1000);
+
+  const { bid, ask, spreadPips } = useMemo(
+    () => getGlobalEurUsdTick(epochSec * 1000),
+    [epochSec]
+  );
+
+  const candles = useMemo(
+    () => generateGlobalEurUsdCandles(100, timeframeSec, epochSec * 1000),
+    [timeframeSec, epochSec]
+  );
 
   // Firestore collections
   const [accounts, setAccounts] = useState<Mt5Account[]>([]);
@@ -115,7 +134,7 @@ export function TradeMasterApp() {
         message,
         type,
         netPnlUsd,
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: formatClockTime(marketClock.getNowMs(), marketClock.timezone, true),
       };
       setNotifications((prev) => [note, ...prev].slice(0, 4));
       if (profile?.pushEnabled) {
@@ -125,60 +144,12 @@ export function TradeMasterApp() {
         setNotifications((prev) => prev.filter((n) => n.id !== note.id));
       }, 6500);
     },
-    [profile?.pushEnabled]
+    [profile?.pushEnabled, marketClock]
   );
 
-  // Reset candles when timeframe changes
   const handleTimeframeChange = useCallback((tf: string) => {
     setTimeframe(tf);
-    const sec = TIMEFRAME_SECONDS[tf] ?? 300;
-    const next = generateInitialEurUsdCandles(100, sec);
-    setCandles(next);
-    setBid(next[next.length - 1]?.close ?? 1.0842);
   }, []);
-
-  // Real-time EUR/USD market feed simulation
-  useEffect(() => {
-    const tfSec = TIMEFRAME_SECONDS[timeframe] ?? 300;
-    const timer = setInterval(() => {
-      setBid((prevBid) => {
-        const delta = (Math.random() - 0.495) * 0.00014;
-        const nextBid = Number((prevBid + delta).toFixed(5));
-
-        setSpreadPips(Number((0.3 + Math.random() * 0.45).toFixed(2)));
-
-        setCandles((prevCandles) => {
-          if (prevCandles.length === 0) return prevCandles;
-          const nowSec = Math.floor(Date.now() / 1000);
-          const aligned = nowSec - (nowSec % tfSec);
-          const last = prevCandles[prevCandles.length - 1];
-          if (last.time === aligned) {
-            const updated: Candle = {
-              ...last,
-              high: Math.max(last.high, nextBid),
-              low: Math.min(last.low, nextBid),
-              close: nextBid,
-              volume: last.volume + Math.round(Math.random() * 8),
-            };
-            return [...prevCandles.slice(0, -1), updated];
-          }
-          const newCandle: Candle = {
-            time: aligned,
-            open: last.close,
-            high: Math.max(last.close, nextBid),
-            low: Math.min(last.close, nextBid),
-            close: nextBid,
-            volume: 24,
-          };
-          return [...prevCandles.slice(-119), newCandle];
-        });
-
-        return nextBid;
-      });
-    }, 1400);
-
-    return () => clearInterval(timer);
-  }, [timeframe]);
 
   const uid = firebaseUser?.uid ?? null;
   const canQueryFirestore = Boolean(authReady && uid && isEmailVerified);
@@ -328,9 +299,10 @@ export function TradeMasterApp() {
       const netProfitUsd = Number(
         (grossProfitUsd - commissionUsd - spreadUsd - swapUsd - slippageUsd).toFixed(2)
       );
+      const syncedNow = marketClock.getNowMs();
       const durationSec = Math.max(
         3,
-        Math.round((Date.now() - new Date(trade.openedAt).getTime()) / 1000)
+        Math.round((syncedNow - new Date(trade.openedAt).getTime()) / 1000)
       );
 
       try {
@@ -344,7 +316,7 @@ export function TradeMasterApp() {
           netProfitUsd,
           durationSec,
           status: 'closed',
-          closedAt: new Date().toISOString(),
+          closedAt: new Date(syncedNow).toISOString(),
           updatedAt: serverTimestamp(),
         });
 
@@ -393,7 +365,7 @@ export function TradeMasterApp() {
         handleFirestoreError(err, OperationType.UPDATE, `personalTrades/${trade.id}`);
       }
     },
-    [bid, ask, spreadPips, accounts, profile, pushNotification]
+    [bid, ask, spreadPips, accounts, profile, pushNotification, marketClock]
   );
 
   // Automatic SL / Trailing Stop Protection Monitor (continues protecting open positions)
@@ -525,7 +497,7 @@ export function TradeMasterApp() {
             newsFilterEnabled: Boolean(engineSettings.newsFilterEnabled),
             mandatoryStopLossPips: engineSettings.mandatoryStopLossPips,
             defaultProfitProtectionPct: engineSettings.defaultProfitProtectionPct,
-            signalGeneratedAtMs: Date.now(),
+            signalGeneratedAtMs: marketClock.getNowMs(),
             staleSignalMaxAgeSec: engineSettings.staleSignalMaxAgeSec ?? 15,
           },
         }),
@@ -578,7 +550,7 @@ export function TradeMasterApp() {
           profitProtectionPct: data.profitProtectionPct,
           aiConfidence: data.confidence,
           decisionSummary: data.rationale.slice(0, 950),
-          openedAt: new Date().toISOString(),
+          openedAt: new Date(marketClock.getNowMs()).toISOString(),
           createdBy: firebaseUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -622,7 +594,7 @@ export function TradeMasterApp() {
           stopLoss,
           trailingStop,
           status: 'open',
-          openedAt: new Date().toISOString(),
+          openedAt: new Date(marketClock.getNowMs()).toISOString(),
           aiDecisionSummary: data.rationale.slice(0, 950),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -807,7 +779,32 @@ export function TradeMasterApp() {
               </span>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              <div
+                className="flex items-center gap-2 rounded-lg border border-[#232A3B] bg-[#131722] px-2.5 py-1.5 text-xs font-mono tabular-nums whitespace-nowrap shrink-0"
+                title={
+                  marketClock.synced
+                    ? `Global clock synced (${marketClock.rttMs ?? 0}ms RTT)`
+                    : 'Syncing global trading clock'
+                }
+              >
+                <Clock className="w-3.5 h-3.5 text-[#2962FF] shrink-0" />
+                <span className="text-white">
+                  {formatClockTime(marketClock.nowMs, marketClock.timezone, true)}
+                </span>
+                <select
+                  aria-label="Global market timezone"
+                  value={marketClock.timezone}
+                  onChange={(e) => marketClock.setTimezone(e.target.value as MarketTimezone)}
+                  className="bg-transparent text-[#94A3B8] hover:text-white focus:outline-none cursor-pointer text-[11px] font-mono"
+                >
+                  {MARKET_TIMEZONES.map((tz) => (
+                    <option key={tz.id} value={tz.id} className="bg-[#0B0E14] text-white">
+                      {getTimezoneBadge(tz.id)}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <PWAInstallButton />
               <button
                 type="button"
@@ -841,6 +838,11 @@ export function TradeMasterApp() {
               ask={ask}
               spreadPips={spreadPips}
               timeframe={timeframe}
+              timeframeSec={timeframeSec}
+              syncedNowMs={marketClock.nowMs}
+              marketTimezone={marketClock.timezone}
+              sessionLabel={marketClock.session.primaryLabel}
+              clockSynced={marketClock.synced}
               onTimeframeChange={handleTimeframeChange}
               accounts={accounts}
               activeAccount={activeAccount}
@@ -887,6 +889,7 @@ export function TradeMasterApp() {
               personalTrades={personalTrades}
               botSignals={botSignals}
               auditLogs={auditLogs}
+              marketTimezone={marketClock.timezone}
             />
           )}
 

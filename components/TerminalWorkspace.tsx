@@ -24,6 +24,7 @@ import {
   Mt5Account,
   PersonalTrade,
 } from '@/lib/types';
+import { MarketTimezone } from '@/lib/market-time';
 import { playKaChingSound, playMrDoomSound } from '@/lib/sound-engine';
 import { useFirebase } from './FirebaseProvider';
 import { TradingChart } from './TradingChart';
@@ -34,6 +35,11 @@ interface TerminalWorkspaceProps {
   ask: number;
   spreadPips: number;
   timeframe: string;
+  timeframeSec: number;
+  syncedNowMs: number;
+  marketTimezone: MarketTimezone;
+  sessionLabel: string;
+  clockSynced: boolean;
   onTimeframeChange: (tf: string) => void;
   accounts: Mt5Account[];
   activeAccount: Mt5Account | null;
@@ -59,6 +65,11 @@ export function TerminalWorkspace({
   ask,
   spreadPips,
   timeframe,
+  timeframeSec,
+  syncedNowMs,
+  marketTimezone,
+  sessionLabel,
+  clockSynced,
   onTimeframeChange,
   accounts,
   activeAccount,
@@ -107,7 +118,7 @@ export function TerminalWorkspace({
 
   const perfMetrics = useMemo(() => {
     const closed = personalTrades.filter((t) => t.status === 'closed');
-    const now = new Date();
+    const now = new Date(syncedNowMs);
     const todayPrefix = now.toISOString().slice(0, 10);
     const monthPrefix = now.toISOString().slice(0, 7);
 
@@ -132,7 +143,7 @@ export function TerminalWorkspace({
       closedCount: closed.length,
       winRate,
     };
-  }, [personalTrades, unrealizedPnl]);
+  }, [personalTrades, unrealizedPnl, syncedNowMs]);
 
   const balance = activeAccount?.balance ?? 0;
   const equity = activeAccount ? Number((activeAccount.balance + unrealizedPnl).toFixed(2)) : 0;
@@ -223,6 +234,14 @@ export function TerminalWorkspace({
               </div>
               <div className="text-xs text-[#94A3B8] font-mono">
                 Spread <span className="text-white">{spreadPips.toFixed(2)} pips</span>
+                <span className="text-[#475569] mx-2" aria-hidden="true">·</span>
+                <span className="font-sans text-[#E6EAF2]">{sessionLabel}</span>
+                {clockSynced && (
+                  <>
+                    <span className="text-[#475569] mx-2 hidden sm:inline" aria-hidden="true">·</span>
+                    <span className="hidden sm:inline font-sans text-[#089981]">Global UTC Sync</span>
+                  </>
+                )}
               </div>
             </div>
 
@@ -244,6 +263,9 @@ export function TerminalWorkspace({
             bid={bid}
             ask={ask}
             timeframe={timeframe}
+            timeframeSec={timeframeSec}
+            syncedNowMs={syncedNowMs}
+            marketTimezone={marketTimezone}
             onTimeframeChange={onTimeframeChange}
             activeTrade={openTrade}
           />

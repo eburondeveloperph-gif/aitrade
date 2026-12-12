@@ -2,18 +2,21 @@
 
 import React, { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, History, Search } from 'lucide-react';
+import { MarketTimezone, formatClockTime, formatDateTimeInZone, getTimezoneBadge } from '@/lib/market-time';
 import { AgentAuditLog, BotSignal, PersonalTrade } from '@/lib/types';
 
 interface HistoryAnalyticsPanelProps {
   personalTrades: PersonalTrade[];
   botSignals: BotSignal[];
   auditLogs: AgentAuditLog[];
+  marketTimezone: MarketTimezone;
 }
 
 export function HistoryAnalyticsPanel({
   personalTrades,
   botSignals,
   auditLogs,
+  marketTimezone,
 }: HistoryAnalyticsPanelProps) {
   const [tab, setTab] = useState<'personal' | 'central' | 'audit'>('personal');
   const [strategyFilter, setStrategyFilter] = useState<'all' | 'scalping' | 'intraday'>('all');
@@ -391,7 +394,7 @@ export function HistoryAnalyticsPanel({
           <table className="w-full text-left border-collapse min-w-[920px]">
             <thead>
               <tr className="border-b border-[#1E222D] text-[11px] font-medium text-[#94A3B8]">
-                <th className="py-3 px-4">Timestamps</th>
+                <th className="py-3 px-4">Timestamps ({getTimezoneBadge(marketTimezone)})</th>
                 <th className="py-3 px-3">MT5 · Pair</th>
                 <th className="py-3 px-3">Side · Mode</th>
                 <th className="py-3 px-3 text-right">Amount</th>
@@ -417,10 +420,10 @@ export function HistoryAnalyticsPanel({
                   return (
                     <tr key={t.id} className="hover:bg-[#161B26] transition-colors">
                       <td className="py-2.5 px-4 font-mono text-[11px] text-[#94A3B8]">
-                        <div>{new Date(t.openedAt).toLocaleString()}</div>
+                        <div>{formatDateTimeInZone(t.openedAt, marketTimezone)}</div>
                         {t.closedAt && (
                           <div className="text-[#64748B]">
-                            {new Date(t.closedAt).toLocaleTimeString()}
+                            {formatClockTime(new Date(t.closedAt).getTime(), marketTimezone, true)}
                           </div>
                         )}
                       </td>
