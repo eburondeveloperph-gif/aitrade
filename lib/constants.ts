@@ -1,17 +1,55 @@
-import { AiAgentConfig, AiProvider, BlockchainNetwork, Candle, EngineSettings } from './types';
+import {
+  AiAgentConfig,
+  AiProvider,
+  BlockchainNetwork,
+  Candle,
+  EngineSettings,
+  ProviderModelOption,
+} from './types';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'eburondeveloperph@gmail.com';
 
-export const PROVIDER_MODELS: Record<AiProvider, string[]> = {
-  Gemini: ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'],
-  OpenRouter: [
-    'anthropic/claude-3.7-sonnet',
-    'deepseek/deepseek-r1',
-    'meta-llama/llama-3.3-70b-instruct',
-    'google/gemini-2.5-pro',
+export const PROVIDER_MODEL_CATALOG: Record<AiProvider, ProviderModelOption[]> = {
+  Gemini: [
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Fast)', isFree: true, pricingLabel: 'Free Tier' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', isFree: true, pricingLabel: 'Free Tier' },
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Reasoning)', isFree: false, pricingLabel: 'Paid Tier' },
+    { id: 'gemini-4-argon', label: 'Gemini 4 Argon', isFree: false, pricingLabel: 'Paid Tier' },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon (Deep)', isFree: false, pricingLabel: 'Paid Tier' },
   ],
-  OpenAI: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'],
-  Grok: ['grok-3', 'grok-3-mini', 'grok-2-1212'],
+  OpenRouter: [
+    { id: 'deepseek/deepseek-r1:free', label: 'DeepSeek R1 (Free)', isFree: true, pricingLabel: 'Free' },
+    { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B Instruct (Free)', isFree: true, pricingLabel: 'Free' },
+    { id: 'google/gemini-2.0-flash-exp:free', label: 'Google Gemini Flash Exp (Free)', isFree: true, pricingLabel: 'Free' },
+    { id: 'qwen/qwen-2.5-72b-instruct:free', label: 'Qwen 2.5 72B Instruct (Free)', isFree: true, pricingLabel: 'Free' },
+    { id: 'mistralai/mistral-small-3.1-24b-instruct:free', label: 'Mistral Small 3.1 24B (Free)', isFree: true, pricingLabel: 'Free' },
+    { id: 'anthropic/claude-3.7-sonnet', label: 'Claude 3.7 Sonnet', isFree: false, pricingLabel: '$3.00/1M' },
+    { id: 'deepseek/deepseek-r1', label: 'DeepSeek R1', isFree: false, pricingLabel: '$0.55/1M' },
+    { id: 'openai/gpt-4o', label: 'OpenAI GPT-4o', isFree: false, pricingLabel: '$2.50/1M' },
+  ],
+  OpenAI: [
+    { id: 'gpt-4o-mini', label: 'GPT-4o Mini', isFree: true, pricingLabel: 'Free / Low-Cost' },
+    { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini', isFree: true, pricingLabel: 'Free / Low-Cost' },
+    { id: 'gpt-4.1-nano', label: 'GPT-4.1 Nano', isFree: true, pricingLabel: 'Free / Low-Cost' },
+    { id: 'o4-mini', label: 'o4-mini', isFree: true, pricingLabel: 'Free / Low-Cost' },
+    { id: 'gpt-4o', label: 'GPT-4o', isFree: false, pricingLabel: 'Paid' },
+    { id: 'gpt-4.1', label: 'GPT-4.1', isFree: false, pricingLabel: 'Paid' },
+    { id: 'o3', label: 'o3 Reasoning', isFree: false, pricingLabel: 'Paid' },
+  ],
+  Grok: [
+    { id: 'grok-3-mini-fast', label: 'Grok 3 Mini Fast', isFree: true, pricingLabel: 'Free Credit / Fast' },
+    { id: 'grok-3-mini', label: 'Grok 3 Mini', isFree: true, pricingLabel: 'Free Credit / Fast' },
+    { id: 'grok-3', label: 'Grok 3', isFree: false, pricingLabel: 'Paid' },
+    { id: 'grok-3-fast', label: 'Grok 3 Fast', isFree: false, pricingLabel: 'Paid' },
+    { id: 'grok-2-1212', label: 'Grok 2 (1212)', isFree: false, pricingLabel: 'Paid' },
+  ],
+};
+
+export const PROVIDER_MODELS: Record<AiProvider, string[]> = {
+  Gemini: PROVIDER_MODEL_CATALOG.Gemini.map((m) => m.id),
+  OpenRouter: PROVIDER_MODEL_CATALOG.OpenRouter.map((m) => m.id),
+  OpenAI: PROVIDER_MODEL_CATALOG.OpenAI.map((m) => m.id),
+  Grok: PROVIDER_MODEL_CATALOG.Grok.map((m) => m.id),
 };
 
 export const TREASURY_WALLETS: Record<BlockchainNetwork, { address: string; label: string; confirmations: number }> = {

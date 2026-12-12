@@ -210,6 +210,14 @@ export interface AppNotification {
   timestamp: string;
 }
 
+export interface ProviderModelOption {
+  id: string;
+  label: string;
+  isFree: boolean;
+  pricingLabel: string;
+  contextWindow?: number;
+}
+
 export type AppSection =
   | 'terminal'
   | 'mt5'

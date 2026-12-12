@@ -35,8 +35,16 @@ interface MarketContextPayload {
   staleSignalMaxAgeSec: number;
 }
 
+const ALLOWED_GEMINI_MODELS = new Set([
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-4-neon',
+  'gemini-4-argon',
+  'gemini-4-carbon',
+]);
+
 function resolveGeminiModel(model?: string): string {
-  if (model === 'gemini-3.5-flash-lite' || model === 'gemini-4-hydrogen') {
+  if (model && (ALLOWED_GEMINI_MODELS.has(model) || model.startsWith('gemini-3.') || model.startsWith('gemini-4-'))) {
     return model;
   }
   return 'gemini-4-hydrogen';

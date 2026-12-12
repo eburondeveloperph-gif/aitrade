@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { Activity, Bot, CheckCircle2, Play, Save, Shield } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Activity, Bot, CheckCircle2, Play, RefreshCw, Save, Shield } from 'lucide-react';
 import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { PROVIDER_MODELS } from '@/lib/constants';
+import { PROVIDER_MODEL_CATALOG } from '@/lib/constants';
 import { OperationType, handleFirestoreError } from '@/lib/firestore-errors';
-import { AiAgentConfig, AiProvider, Candle } from '@/lib/types';
+import { AiAgentConfig, AiProvider, Candle, ProviderModelOption } from '@/lib/types';
 import { useFirebase } from './FirebaseProvider';
 
 interface SevenAgentsPanelProps {
@@ -17,6 +17,16 @@ interface SevenAgentsPanelProps {
   spreadPips: number;
   onNotify: (title: string, message: string, type: 'info' | 'warning') => void;
 }
+
+interface ProviderFetchState {
+  models: ProviderModelOption[];
+  source: 'live' | 'catalog';
+  apiKeyConfigured: boolean;
+  freeCount: number;
+  totalCount: number;
+}
+
+const ALL_PROVIDERS: AiProvider[] = ['Gemini', 'OpenRouter', 'OpenAI', 'Grok'];
 
 export function SevenAgentsPanel({
   agents,
@@ -31,9 +41,97 @@ export function SevenAgentsPanel({
   const [drafts, setDrafts] = useState<Record<string, AiAgentConfig>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [freeOnlyFilter, setFreeOnlyFilter] = useState(false);
+  const [fetchingProviders, setFetchingProviders] = useState(false);
+
+  const [providerCatalogs, setProviderCatalogs] = useState<Record<AiProvider, ProviderFetchState>>(() => ({
+    Gemini: {
+      models: PROVIDER_MODEL_CATALOG.Gemini,
+      source: 'catalog',
+      apiKeyConfigured: true,
+      freeCount: PROVIDER_MODEL_CATALOG.Gemini.filter((m) => m.isFree).length,
+      totalCount: PROVIDER_MODEL_CATALOG.Gemini.length,
+    },
+    OpenRouter: {
+      models: PROVIDER_MODEL_CATALOG.OpenRouter,
+      source: 'catalog',
+      apiKeyConfigured: false,
+      freeCount: PROVIDER_MODEL_CATALOG.OpenRouter.filter((m) => m.isFree).length,
+      totalCount: PROVIDER_MODEL_CATALOG.OpenRouter.length,
+    },
+    OpenAI: {
+      models: PROVIDER_MODEL_CATALOG.OpenAI,
+      source: 'catalog',
+      apiKeyConfigured: false,
+      freeCount: PROVIDER_MODEL_CATALOG.OpenAI.filter((m) => m.isFree).length,
+      totalCount: PROVIDER_MODEL_CATALOG.OpenAI.length,
+    },
+    Grok: {
+      models: PROVIDER_MODEL_CATALOG.Grok,
+      source: 'catalog',
+      apiKeyConfigured: false,
+      freeCount: PROVIDER_MODEL_CATALOG.Grok.filter((m) => m.isFree).length,
+      totalCount: PROVIDER_MODEL_CATALOG.Grok.length,
+    },
+  }));
+
   const [testOutputs, setTestOutputs] = useState<
     Record<string, { text: string; latencyMs: number; costUsd: number; note: string }>
   >({});
+
+  const fetchAllProviderModels = useCallback(async () => {
+    setFetchingProviders(true);
+    try {
+      const res = await fetch('/api/ai/models');
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        providers?: Record<AiProvider, ProviderFetchState>;
+      };
+      if (data.providers) {
+        setProviderCatalogs(data.providers);
+      }
+    } catch {
+      // Keep catalog fallback cleanly
+    } finally {
+      setFetchingProviders(false);
+    }
+  }, []);
+
+  const fetchSingleProviderModels = useCallback(async (provider: AiProvider) => {
+    try {
+      const res = await fetch(`/api/ai/models?provider=${encodeURIComponent(provider)}`);
+      if (!res.ok) return null;
+      const data = (await res.json()) as ProviderFetchState & { provider: AiProvider };
+      setProviderCatalogs((prev) => ({
+        ...prev,
+        [provider]: {
+          models: data.models,
+          source: data.source,
+          apiKeyConfigured: data.apiKeyConfigured,
+          freeCount: data.freeCount,
+          totalCount: data.totalCount,
+        },
+      }));
+      return data.models;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/ai/models')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { providers?: Record<AiProvider, ProviderFetchState> } | null) => {
+        if (active && data?.providers) {
+          setProviderCatalogs(data.providers);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const getAgentState = (agent: AiAgentConfig) => drafts[agent.agentId] ?? agent;
 
@@ -44,10 +142,34 @@ export function SevenAgentsPanel({
   ) => {
     const current = getAgentState(agent);
     const updated: AiAgentConfig = { ...current, [field]: value };
+
     if (field === 'provider') {
-      const models = PROVIDER_MODELS[value as AiProvider];
-      updated.model = models[0];
+      const targetProvider = value as AiProvider;
+      const cached = providerCatalogs[targetProvider]?.models ?? PROVIDER_MODEL_CATALOG[targetProvider];
+      const topModel = cached.find((m) => m.isFree) ?? cached[0];
+      if (topModel) {
+        updated.model = topModel.id;
+      }
+      // Auto-fetch fresh models for selected provider and auto-select top free model
+      void fetchSingleProviderModels(targetProvider).then((fresh) => {
+        if (!fresh || fresh.length === 0) return;
+        const firstChoice = fresh.find((m) => m.isFree) ?? fresh[0];
+        setDrafts((prev) => {
+          const existingDraft = prev[agent.agentId];
+          if (!existingDraft || existingDraft.provider !== targetProvider) return prev;
+          return {
+            ...prev,
+            [agent.agentId]: {
+              ...existingDraft,
+              model: fresh.some((m) => m.id === existingDraft.model)
+                ? existingDraft.model
+                : firstChoice.id,
+            },
+          };
+        });
+      });
     }
+
     setDrafts((prev) => ({ ...prev, [agent.agentId]: updated }));
   };
 
@@ -67,8 +189,9 @@ export function SevenAgentsPanel({
     };
   }, [agents]);
 
-  const handleTestAgent = async (agent: AiAgentConfig) => {
-    const cfg = getAgentState(agent);
+  const handleTestAgent = async (agent: AiAgentConfig, resolvedModel?: string) => {
+    const baseCfg = getAgentState(agent);
+    const cfg = resolvedModel ? { ...baseCfg, model: resolvedModel } : baseCfg;
     setTestingId(cfg.agentId);
     try {
       const res = await fetch('/api/ai/agent', {
@@ -145,9 +268,10 @@ export function SevenAgentsPanel({
     }
   };
 
-  const handleSaveAgent = async (agent: AiAgentConfig) => {
+  const handleSaveAgent = async (agent: AiAgentConfig, resolvedModel?: string) => {
     if (!isAdmin || !firebaseUser) return;
-    const cfg = getAgentState(agent);
+    const baseCfg = getAgentState(agent);
+    const cfg = resolvedModel ? { ...baseCfg, model: resolvedModel } : baseCfg;
     setSavingId(cfg.agentId);
     const nextVersion = (agent.configVersion ?? 1) + 1;
 
@@ -201,7 +325,7 @@ export function SevenAgentsPanel({
           </h1>
           <p className="text-sm text-[#94A3B8] mt-1">
             {isAdmin
-              ? 'Admin AI Configuration: customize providers, dynamic models, prompts, cadence, and test live output.'
+              ? 'Admin AI Configuration: auto-fetched provider catalogs with free models prioritized on top.'
               : 'Live operational monitor of the seven TradeMaster AI agents coordinating EUR/USD execution.'}
           </p>
         </div>
@@ -225,20 +349,64 @@ export function SevenAgentsPanel({
       </div>
 
       {isAdmin && (
-        <div className="rounded-xl border border-[#232A3B] bg-[#131722] px-4 py-3 flex items-center gap-3 text-xs text-[#94A3B8]">
-          <Shield className="w-4 h-4 text-[#2962FF] shrink-0" />
-          <span>
-            Server-side API Key Management: GEMINI_API_KEY, OPENROUTER_API_KEY, OPENAI_API_KEY,
-            and GROK_API_KEY are read strictly from server environment secrets and never exposed to
-            browser clients.
-          </span>
+        <div className="rounded-xl border border-[#232A3B] bg-[#131722] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#94A3B8]">
+          <div className="flex items-center gap-3">
+            <Shield className="w-4 h-4 text-[#2962FF] shrink-0" />
+            <span>
+              Provider catalogs auto-sync free models at the top:{' '}
+              {ALL_PROVIDERS.map((p) => {
+                const info = providerCatalogs[p];
+                return `${p} (${info.freeCount} free / ${info.totalCount})`;
+              }).join(' · ')}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFreeOnlyFilter((v) => !v)}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                freeOnlyFilter
+                  ? 'border-[#089981] bg-[#089981]/15 text-[#34D399]'
+                  : 'border-[#232A3B] bg-[#0B0E14] text-[#94A3B8] hover:text-white'
+              }`}
+            >
+              {freeOnlyFilter ? 'Showing Free Models Only' : 'Filter: Free Models Only'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void fetchAllProviderModels()}
+              disabled={fetchingProviders}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#232A3B] bg-[#0B0E14] text-xs font-medium text-[#E6EAF2] hover:bg-[#1E2534] transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${fetchingProviders ? 'animate-spin text-[#2962FF]' : ''}`} />
+              {fetchingProviders ? 'Fetching...' : 'Refresh Models'}
+            </button>
+          </div>
         </div>
       )}
 
       <div className="grid xl:grid-cols-2 gap-5">
         {agents.map((agent, index) => {
           const cfg = getAgentState(agent);
-          const availableModels = PROVIDER_MODELS[cfg.provider] ?? PROVIDER_MODELS.Gemini;
+          const catalogState = providerCatalogs[cfg.provider] ?? {
+            models: PROVIDER_MODEL_CATALOG[cfg.provider],
+            source: 'catalog' as const,
+            apiKeyConfigured: false,
+            freeCount: 0,
+            totalCount: 0,
+          };
+
+          const allModels = catalogState.models;
+          const freeModels = allModels.filter((m) => m.isFree);
+          const paidModels = freeOnlyFilter ? [] : allModels.filter((m) => !m.isFree);
+          const filteredModels = freeOnlyFilter && freeModels.length > 0 ? freeModels : allModels;
+          const modelValue = filteredModels.some((m) => m.id === cfg.model)
+            ? cfg.model
+            : filteredModels[0]?.id ?? cfg.model;
+
+          const fallbackCandidates = providerCatalogs.Gemini.models;
           const testResult = testOutputs[cfg.agentId];
           const isDirty = Boolean(drafts[cfg.agentId]);
 
@@ -303,39 +471,63 @@ export function SevenAgentsPanel({
                         }
                         className="w-full rounded-lg border border-[#232A3B] bg-[#0B0E14] px-2.5 py-2 text-xs text-white focus:border-[#2962FF] focus:outline-none"
                       >
-                        <option value="Gemini">Gemini</option>
-                        <option value="OpenRouter">OpenRouter</option>
-                        <option value="OpenAI">OpenAI</option>
-                        <option value="Grok">Grok</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] text-[#94A3B8] mb-1">Dynamic Model</label>
-                      <select
-                        value={cfg.model}
-                        onChange={(e) => setAgentField(agent, 'model', e.target.value)}
-                        className="w-full rounded-lg border border-[#232A3B] bg-[#0B0E14] px-2.5 py-2 text-xs font-mono text-white focus:border-[#2962FF] focus:outline-none"
-                      >
-                        {availableModels.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
+                        {ALL_PROVIDERS.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
                           </option>
                         ))}
                       </select>
                     </div>
 
                     <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] text-[#94A3B8]">Dynamic Model</label>
+                        <span className="text-[10px] font-mono text-[#089981]">
+                          {catalogState.freeCount} free · {catalogState.source}
+                        </span>
+                      </div>
+                      <select
+                        value={modelValue}
+                        onChange={(e) => setAgentField(agent, 'model', e.target.value)}
+                        className="w-full rounded-lg border border-[#232A3B] bg-[#0B0E14] px-2.5 py-2 text-xs font-mono text-white focus:border-[#2962FF] focus:outline-none"
+                      >
+                        {freeModels.length > 0 && (
+                          <optgroup label={`Free / Top Tier (${freeModels.length})`}>
+                            {freeModels.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                [FREE] {m.id}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {paidModels.length > 0 && (
+                          <optgroup label={`Paid / Pro Models (${paidModels.length})`}>
+                            {paidModels.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.id} ({m.pricingLabel})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    </div>
+
+                    <div>
                       <label className="block text-[11px] text-[#94A3B8] mb-1">
-                        Fallback Model
+                        Fallback Model (Gemini Free)
                       </label>
                       <select
                         value={cfg.fallbackModel ?? 'gemini-3.5-flash-lite'}
                         onChange={(e) => setAgentField(agent, 'fallbackModel', e.target.value)}
                         className="w-full rounded-lg border border-[#232A3B] bg-[#0B0E14] px-2.5 py-2 text-xs font-mono text-white focus:border-[#2962FF] focus:outline-none"
                       >
-                        <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
-                        <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                        {fallbackCandidates
+                          .filter((m) => m.isFree)
+                          .map((m) => (
+                            <option key={m.id} value={m.id}>
+                              [FREE] {m.id}
+                            </option>
+                          ))}
                       </select>
                     </div>
                   </div>
@@ -438,7 +630,7 @@ export function SevenAgentsPanel({
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleTestAgent(agent)}
+                  onClick={() => void handleTestAgent(agent, modelValue)}
                   disabled={testingId === cfg.agentId}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#232A3B] bg-[#0B0E14] px-3 py-2 text-xs font-medium text-[#E6EAF2] hover:bg-[#1E2534] transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
@@ -453,7 +645,7 @@ export function SevenAgentsPanel({
                 {isAdmin && (
                   <button
                     type="button"
-                    onClick={() => void handleSaveAgent(agent)}
+                    onClick={() => void handleSaveAgent(agent, modelValue)}
                     disabled={savingId === cfg.agentId || !isDirty}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962FF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E53E5] transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
                   >
