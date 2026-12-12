@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Activity,
   Bell,
@@ -52,7 +53,7 @@ import {
   PersonalTrade,
   UsdtPayment,
 } from '@/lib/types';
-import { AuthScreen } from './AuthScreen';
+import { LandingScreen } from './LandingScreen';
 import { useFirebase } from './FirebaseProvider';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallPrompt';
 import { TerminalWorkspace } from './TerminalWorkspace';
@@ -70,6 +71,7 @@ const TIMEFRAME_SECONDS: Record<string, number> = {
 };
 
 export function TradeMasterApp() {
+  const router = useRouter();
   const {
     authReady,
     firebaseUser,
@@ -694,6 +696,12 @@ export function TradeMasterApp() {
     }
   };
 
+  useEffect(() => {
+    if (authReady && firebaseUser && !isEmailVerified) {
+      router.replace('/auth');
+    }
+  }, [authReady, firebaseUser, isEmailVerified, router]);
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#0B0E14] flex items-center justify-center text-sm text-[#94A3B8]">
@@ -702,12 +710,20 @@ export function TradeMasterApp() {
     );
   }
 
-  if (!firebaseUser || !isEmailVerified) {
+  if (!firebaseUser) {
     return (
       <>
-        <AuthScreen />
+        <LandingScreen />
         <OfflineIndicator />
       </>
+    );
+  }
+
+  if (!isEmailVerified) {
+    return (
+      <div className="min-h-screen bg-[#0B0E14] flex items-center justify-center text-sm text-[#94A3B8]">
+        Redirecting to email verification...
+      </div>
     );
   }
 
